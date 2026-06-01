@@ -1,0 +1,699 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>เกมจับคำควบกล้ำกับน้องวาฬ</title>
+    
+    <!-- นำเข้าฟอนต์ Mali จาก Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Mali:wght@400;600;700&display=swap" rel="stylesheet">
+    
+    <!-- นำเข้า MediaPipe -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose/pose.js" crossorigin="anonymous"></script>
+
+    <style>
+        :root {
+            /* โทนสีพาสเทล 3D แบบเด็กๆ */
+            --bg-sky: linear-gradient(135deg, #a1c4fd 0%, #c2e9fb 100%);
+            --bg-game: rgba(161, 196, 253, 0.4);
+            
+            --btn-left: #4ade80;       /* เขียวพาสเทลสว่าง */
+            --btn-left-shadow: #22c55e;
+            --btn-right: #ff7675;      /* แดงอมชมพูสว่าง */
+            --btn-right-shadow: #d63031;
+            
+            --wood-board: #f1c40f;     /* เหลืองไม้ */
+            --wood-board-shadow: #f39c12;
+            
+            --panel-bg: rgba(255, 255, 255, 0.95);
+            --text-dark: #2d3436;
+            --text-outline: #2d3436;
+        }
+
+        * {
+            box-sizing: border-box;
+            font-family: 'Mali', cursive;
+            user-select: none;
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            background: var(--bg-sky);
+            overflow: hidden;
+            color: var(--text-dark);
+        }
+
+        #app-container {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            overflow: hidden;
+        }
+
+        /* พื้นหลังลวดลายก้อนเมฆแบบ CSS */
+        .clouds-bg {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-image: 
+                radial-gradient(circle at 20% 30%, rgba(255,255,255,0.8) 0%, rgba(255,255,255,0) 10%),
+                radial-gradient(circle at 80% 20%, rgba(255,255,255,0.7) 0%, rgba(255,255,255,0) 15%),
+                radial-gradient(circle at 50% 80%, rgba(255,255,255,0.6) 0%, rgba(255,255,255,0) 20%);
+            z-index: 0;
+            pointer-events: none;
+        }
+
+        #camera-container {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+            display: none;
+        }
+
+        video, canvas {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            transform: scaleX(-1);
+            filter: brightness(1.1) contrast(1.05); /* ปรับให้ภาพสว่างใสขึ้น */
+        }
+
+        #ui-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 10;
+            display: flex;
+            flex-direction: column;
+            pointer-events: none;
+        }
+
+        #top-bar {
+            display: flex;
+            justify-content: space-around;
+            align-items: flex-start;
+            padding: 20px 30px;
+            width: 100%;
+            background: linear-gradient(to bottom, rgba(255,255,255,0.7) 0%, rgba(255,255,255,0) 100%);
+        }
+
+        .stat-badge {
+            background: white;
+            border: 4px solid var(--wood-board-shadow);
+            border-radius: 20px;
+            padding: 10px 25px;
+            font-size: 24px;
+            font-weight: 700;
+            color: var(--text-dark);
+            box-shadow: 0 6px 0 var(--wood-board-shadow), 0 10px 15px rgba(0,0,0,0.1);
+            position: relative;
+            pointer-events: auto;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        
+        .stat-badge::before {
+            content: '📌';
+            position: absolute;
+            top: -15px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 20px;
+        }
+
+        .title-badge {
+            background: var(--wood-board);
+            color: white;
+            border: 5px solid white;
+            padding: 12px 40px;
+            border-radius: 30px;
+            font-size: 36px;
+            font-weight: 700;
+            box-shadow: 0 8px 0 var(--wood-board-shadow), 0 12px 20px rgba(0,0,0,0.2);
+            text-shadow: 2px 2px 0 var(--wood-board-shadow);
+            pointer-events: auto;
+        }
+
+        #stars-container {
+            font-size: 24px;
+            margin-left: 5px;
+        }
+
+        #center-stage {
+            flex-grow: 1;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            position: relative;
+        }
+
+        #word-display {
+            background: var(--panel-bg);
+            color: var(--text-dark);
+            padding: 30px 100px;
+            border-radius: 50px;
+            font-size: 110px;
+            font-weight: 700;
+            border: 8px solid white;
+            box-shadow: 0 12px 0 rgba(0,0,0,0.1), inset 0 0 20px rgba(0,0,0,0.05);
+            display: none;
+            transition: all 0.2s cubic-bezier(0.68, -0.55, 0.265, 1.55);
+        }
+
+        @keyframes jellyPop {
+            0% { transform: scale(0.5); opacity: 0; }
+            50% { transform: scale(1.1); }
+            75% { transform: scale(0.95); }
+            100% { transform: scale(1); opacity: 1; }
+        }
+        .pop-animation {
+            animation: jellyPop 0.6s ease-out forwards;
+        }
+
+        #bottom-bar {
+            display: flex;
+            justify-content: space-between;
+            padding: 30px 50px;
+            width: 100%;
+            align-items: flex-end;
+        }
+
+        /* แก้ไขปุ่มให้อยู่บรรทัดเดียว และดูเป็น 3D Soft-UI */
+        .answer-box {
+            width: auto;
+            min-width: 350px;
+            height: 100px;
+            border-radius: 50px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 0 40px;
+            font-size: 38px; /* ปรับขนาดให้พอดี */
+            font-weight: 700;
+            color: white;
+            border: 5px solid white;
+            pointer-events: auto;
+            cursor: pointer;
+            transition: all 0.1s ease;
+            display: none;
+            white-space: nowrap; /* บังคับให้อยู่บรรทัดเดียว */
+            text-shadow: 1px 2px 3px rgba(0,0,0,0.2);
+        }
+
+        #box-left {
+            background: var(--btn-left);
+            box-shadow: 0 12px 0 var(--btn-left-shadow), 0 15px 20px rgba(0,0,0,0.1);
+        }
+        #box-right {
+            background: var(--btn-right);
+            box-shadow: 0 12px 0 var(--btn-right-shadow), 0 15px 20px rgba(0,0,0,0.1);
+        }
+
+        .answer-box:active, .answer-box.sim-active {
+            transform: translateY(12px);
+            box-shadow: 0 0 0 transparent, 0 5px 10px rgba(0,0,0,0.1) !important;
+        }
+
+        .highlight-correct { filter: brightness(1.2); }
+        .highlight-wrong { filter: grayscale(0.5); }
+
+        #feedback-text {
+            position: absolute;
+            font-size: 80px;
+            font-weight: 700;
+            color: white;
+            text-shadow: 3px 3px 0 var(--text-outline), -2px -2px 0 var(--text-outline), 2px -2px 0 var(--text-outline), -2px 2px 0 var(--text-outline), 0 10px 15px rgba(0,0,0,0.3);
+            opacity: 0;
+            pointer-events: none;
+            z-index: 20;
+            transition: opacity 0.2s, transform 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            text-align: center;
+        }
+
+        #center-warning {
+            position: absolute;
+            top: 20%;
+            background: rgba(255, 255, 255, 0.95);
+            color: var(--btn-right-shadow);
+            padding: 15px 40px;
+            border-radius: 40px;
+            font-size: 32px;
+            font-weight: 700;
+            border: 4px solid var(--btn-right-shadow);
+            display: none;
+            box-shadow: 0 8px 15px rgba(0,0,0,0.15);
+            animation: pulse 1s infinite;
+        }
+        @keyframes pulse {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.05); }
+            100% { transform: scale(1); }
+        }
+
+        /* เปลี่ยนฉากหลังให้เป็นรูปสไตล์ 3D คล้ายภาพอ้างอิง */
+        .overlay-screen {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: #8ae0f9; /* เพิ่มสีฟ้าสดใสสำรองไว้ เผื่อภาพโหลดไม่ขึ้น */
+            background-image: url('https://images.unsplash.com/photo-1606859706558-75cbe61fa6fc?q=80&w=2070&auto=format&fit=crop'); /* ลิงก์ภาพตัวการ์ตูน 3D อันใหม่ที่เสถียรกว่า */
+            background-size: cover;
+            background-position: center;
+            z-index: 100;
+            display: flex;
+            flex-direction: row; 
+            justify-content: center;
+            align-items: center;
+            gap: 40px;
+            pointer-events: auto;
+        }
+        
+        /* เพิ่ม Overlay สีดำจางๆ เพื่อให้กล่องข้อความอ่านง่ายขึ้นบนรูปภาพ */
+        .overlay-screen::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.4);
+            z-index: 1;
+        }
+
+        .menu-box {
+            background: rgba(255, 255, 255, 0.95); /* ทำให้กล่องมีความโปร่งใสเล็กน้อย */
+            padding: 50px 60px;
+            border-radius: 40px;
+            border: 8px solid white;
+            box-shadow: 0 15px 30px rgba(0,0,0,0.3); /* เพิ่มเงาให้ลอยเด่นขึ้น */
+            text-align: center;
+            max-width: 800px; /* ขยายขนาดกล่องเมนูให้กว้างขึ้น */
+            position: relative;
+            z-index: 2;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        .menu-title {
+            font-size: 65px;
+            color: var(--wood-board-shadow);
+            margin: 0 0 20px 0;
+            text-shadow: 2px 2px 0 white;
+            line-height: 1.2;
+        }
+
+        .action-btn {
+            background: var(--wood-board);
+            color: white;
+            border: 4px solid white;
+            padding: 18px 40px;
+            font-size: 28px;
+            font-weight: 700;
+            border-radius: 40px;
+            cursor: pointer;
+            margin: 15px 10px;
+            box-shadow: 0 8px 0 var(--wood-board-shadow), 0 15px 20px rgba(0,0,0,0.1);
+            transition: all 0.1s;
+            text-shadow: 1px 1px 2px rgba(0,0,0,0.2);
+            width: auto; /* ปรับให้ความกว้างยืดหยุ่นตามข้อความ */
+            min-width: 380px; 
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            white-space: nowrap; /* บังคับให้ข้อความอยู่ในบรรทัดเดียวแน่นอน */
+        }
+        .action-btn:active {
+            transform: translateY(8px);
+            box-shadow: 0 0 0 transparent !important;
+        }
+        .btn-cam { background: #00cec9; box-shadow: 0 8px 0 #00b894; }
+        .btn-mouse { background: #fdcb6e; box-shadow: 0 8px 0 #e1b12c; color: #2d3436; text-shadow: none;}
+
+        #loading-text { margin-top: 15px; font-size: 22px; font-weight: 600; color: #0984e3; }
+
+    </style>
+</head>
+<body>
+
+<div id="app-container">
+    <div class="clouds-bg"></div>
+    
+    <div id="camera-container">
+        <video id="webcam" autoplay playsinline></video>
+        <canvas id="pose-canvas"></canvas>
+    </div>
+
+    <div id="ui-layer">
+        <div id="top-bar">
+            <div class="stat-badge" id="q-container" style="display: none;">
+                📝 <span id="q-counter">1/20</span>
+            </div>
+            <div class="title-badge" id="game-title" style="display: none;">
+                จับคำควบกล้ำ
+            </div>
+            <div class="stat-badge" id="timer-container" style="display: none;">
+                ⏱️ <span id="time-counter">00:00</span>
+            </div>
+            <div class="stat-badge" id="score-container" style="display: none;">
+                🏆 <span id="score-counter">0</span>
+                <div id="stars-container"></div>
+            </div>
+        </div>
+
+        <div id="center-stage">
+            <div id="word-display">ปลา</div>
+            <div id="feedback-text">ยอดเยี่ยม!</div>
+            <div id="center-warning">🏃‍♀️ กลับมายืนตรงกลางก่อนจ้า 🏃‍♂️</div>
+        </div>
+
+        <div id="bottom-bar">
+            <!-- เอาอิโมจิที่ปุ่มออก -->
+            <div class="answer-box" id="box-left" onclick="handleMouseClick('ควบกล้ำ')">
+                คำควบกล้ำ
+            </div>
+            <div class="answer-box" id="box-right" onclick="handleMouseClick('ไม่ใช่')">
+                ไม่ใช่คำควบกล้ำ
+            </div>
+        </div>
+    </div>
+
+    <div id="start-screen" class="overlay-screen">
+        <div class="menu-box">
+            <h1 class="menu-title">จับคำควบกล้ำ</h1>
+            <p style="font-size: 26px; line-height: 1.4; color: var(--text-dark); margin-bottom: 25px;">
+                ขยับตัวไป <strong>ซ้าย</strong> หรือ <strong>ขวา</strong><br>เพื่อเลือกคำตอบที่ถูกต้องนะ!
+            </p>
+            <button class="action-btn btn-cam" id="btn-start-cam" onclick="initGame('camera')">เล่นด้วยกล้อง (ขยับตัว)</button>
+            <button class="action-btn btn-mouse" onclick="initGame('mouse')">เล่นด้วยเมาส์</button>
+            <div id="loading-text"></div>
+        </div>
+    </div>
+
+    <div id="end-screen" class="overlay-screen" style="display: none;">
+        <div class="menu-box">
+            <h1 class="menu-title" style="font-size: 50px;">จบเกมแล้ว!</h1>
+            <h2 style="font-size: 55px; margin: 15px 0; color: var(--btn-right-shadow);">
+                ได้คะแนน <span id="final-score" style="color: var(--btn-left-shadow); font-size: 65px;">0</span>/20
+            </h2>
+            <div style="font-size: 40px; margin: 15px 0; color: #f1c40f;" id="final-stars"></div>
+            <p style="font-size: 26px; color: var(--text-dark);">เวลาที่ใช้: <span id="final-time" style="font-weight: 700; color: #0984e3;">00:00</span> นาที</p>
+            <button class="action-btn btn-mouse" onclick="location.reload()" style="margin-top: 20px;">เล่นอีกครั้ง</button>
+        </div>
+    </div>
+</div>
+
+<script>
+    // ==========================================
+    // ชุดคำถาม (ตรวจสอบความถูกต้องแล้ว)
+    // ==========================================
+    const rawQuestions = [
+        { word: "ปลา", answer: "ควบกล้ำ" },
+        { word: "กวาง", answer: "ควบกล้ำ" },
+        { word: "กล้วย", answer: "ควบกล้ำ" },
+        { word: "ครู", answer: "ควบกล้ำ" },
+        { word: "แปรง", answer: "ควบกล้ำ" },
+        { word: "ปรับ", answer: "ควบกล้ำ" },
+        { word: "เปรี้ยว", answer: "ควบกล้ำ" },
+        { word: "ตรง", answer: "ควบกล้ำ" },
+        { word: "ใคร", answer: "ควบกล้ำ" },
+        { word: "พร้อม", answer: "ควบกล้ำ" },
+        
+        { word: "จาน", answer: "ไม่ใช่" },
+        { word: "ขนม", answer: "ไม่ใช่" },     
+        { word: "ตลาด", answer: "ไม่ใช่" },    
+        { word: "สบาย", answer: "ไม่ใช่" },
+        { word: "ดอกไม้", answer: "ไม่ใช่" },
+        { word: "มะม่วง", answer: "ไม่ใช่" },    
+        { word: "โรงเรียน", answer: "ไม่ใช่" },  
+        { word: "หนังสือ", answer: "ไม่ใช่" },   
+        { word: "เพื่อน", answer: "ไม่ใช่" },
+        { word: "ดินสอ", answer: "ไม่ใช่" }      
+    ];
+
+    // ==========================================
+    // ตัวแปรสถานะ
+    // ==========================================
+    let questions = [];
+    let currentQuestionIndex = 0;
+    let score = 0;
+    let stars = 0;
+    let streak = 0;
+    let gameMode = 'mouse';
+    let isAnswering = false;
+    let needsToCenter = false; 
+
+    let startTime;
+    let timerInterval;
+
+    const videoElement = document.getElementById('webcam');
+    const canvasElement = document.getElementById('pose-canvas');
+    const canvasCtx = canvasElement.getContext('2d');
+    let camera, pose;
+
+    const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+
+    function playSound(type) {
+        if(audioCtx.state === 'suspended') audioCtx.resume();
+        const osc = audioCtx.createOscillator();
+        const gainNode = audioCtx.createGain();
+        osc.connect(gainNode);
+        gainNode.connect(audioCtx.destination);
+
+        if (type === 'correct') {
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(659.25, audioCtx.currentTime); // E5
+            osc.frequency.setValueAtTime(880, audioCtx.currentTime + 0.1); // A5
+            gainNode.gain.setValueAtTime(0.3, audioCtx.currentTime);
+            gainNode.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.4);
+            osc.start(); osc.stop(audioCtx.currentTime + 0.4);
+        } else {
+            osc.type = 'square';
+            osc.frequency.setValueAtTime(300, audioCtx.currentTime);
+            osc.frequency.setValueAtTime(250, audioCtx.currentTime + 0.1);
+            gainNode.gain.setValueAtTime(0.1, audioCtx.currentTime);
+            gainNode.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.4);
+            osc.start(); osc.stop(audioCtx.currentTime + 0.4);
+        }
+    }
+
+    function shuffleArray(array) {
+        for (let i = array.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [array[i], array[j]] = [array[j], array[i]];
+        }
+        return array;
+    }
+
+    async function initGame(mode) {
+        gameMode = mode;
+        questions = shuffleArray([...rawQuestions]);
+        
+        if (mode === 'camera') {
+            document.getElementById('loading-text').innerText = "กำลังเตรียมระบบและเปิดกล้อง...";
+            document.getElementById('btn-start-cam').disabled = true;
+            document.getElementById('camera-container').style.display = 'block';
+            await setupMediaPipe();
+        } else {
+            startGameLoop();
+        }
+    }
+
+    function startGameLoop() {
+        document.getElementById('start-screen').style.display = 'none';
+        
+        // Show UI elements
+        ['q-container', 'game-title', 'timer-container', 'score-container', 'word-display', 'box-left', 'box-right']
+            .forEach(id => document.getElementById(id).style.display = id.includes('box') ? 'flex' : 'block');
+
+        if(gameMode === 'camera') {
+            document.getElementById('ui-layer').style.background = 'var(--bg-game)';
+        }
+
+        startTime = Date.now();
+        timerInterval = setInterval(updateTimer, 1000);
+        showQuestion();
+    }
+
+    function updateTimer() {
+        const elapsedTime = Math.floor((Date.now() - startTime) / 1000);
+        const m = String(Math.floor(elapsedTime / 60)).padStart(2, '0');
+        const s = String(elapsedTime % 60).padStart(2, '0');
+        document.getElementById('time-counter').innerText = `${m}:${s}`;
+    }
+
+    function showQuestion() {
+        if (currentQuestionIndex >= questions.length) return endGame();
+
+        const q = questions[currentQuestionIndex];
+        const wordEl = document.getElementById('word-display');
+        
+        wordEl.innerText = q.word;
+        wordEl.classList.remove('pop-animation');
+        void wordEl.offsetWidth; 
+        wordEl.classList.add('pop-animation');
+
+        document.getElementById('q-counter').innerText = `${currentQuestionIndex + 1}/20`;
+        isAnswering = false;
+        
+        if(gameMode === 'camera') {
+            needsToCenter = true;
+            document.getElementById('center-warning').style.display = 'block';
+        }
+    }
+
+    function handleMouseClick(choice) {
+        if (isAnswering || (gameMode === 'camera' && needsToCenter)) return;
+        processAnswer(choice);
+    }
+
+    function processAnswer(playerChoice) {
+        if (isAnswering) return;
+        isAnswering = true;
+
+        const isCorrect = (playerChoice === questions[currentQuestionIndex].answer);
+        const boxId = playerChoice === 'ควบกล้ำ' ? 'box-left' : 'box-right';
+        const boxEl = document.getElementById(boxId);
+        
+        boxEl.classList.add('sim-active');
+
+        const fb = document.getElementById('feedback-text');
+        const wordEl = document.getElementById('word-display');
+        
+        if (isCorrect) {
+            playSound('correct');
+            score++; streak++;
+            fb.innerHTML = "✨ ถูกต้อง เยี่ยมไปเลย! ✨";
+            fb.style.color = "#00b894";
+            wordEl.style.borderColor = "#00b894";
+            wordEl.style.color = "#00b894";
+            if (streak >= 3) { stars++; streak = 0; updateStars(); }
+        } else {
+            playSound('wrong');
+            streak = 0; 
+            fb.innerHTML = "💦 ว้า... ลองใหม่นะ";
+            fb.style.color = "#d63031";
+            wordEl.style.borderColor = "#d63031";
+            wordEl.style.color = "#d63031";
+        }
+
+        document.getElementById('score-counter').innerText = score;
+        fb.style.opacity = 1;
+        fb.style.transform = "translateY(-80px) scale(1.1)";
+
+        setTimeout(() => {
+            boxEl.classList.remove('sim-active');
+            fb.style.opacity = 0;
+            fb.style.transform = "translateY(0) scale(1)";
+            wordEl.style.borderColor = "white";
+            wordEl.style.color = "var(--text-dark)";
+            currentQuestionIndex++;
+            showQuestion();
+        }, 1500);
+    }
+
+    function updateStars() {
+        document.getElementById('stars-container').innerText = "⭐".repeat(stars);
+    }
+
+    function endGame() {
+        clearInterval(timerInterval);
+        if (camera) camera.stop();
+        
+        document.getElementById('ui-layer').style.display = 'none';
+        document.getElementById('end-screen').style.display = 'flex';
+        document.getElementById('final-score').innerText = score;
+        document.getElementById('final-time').innerText = document.getElementById('time-counter').innerText;
+        document.getElementById('final-stars').innerText = "⭐".repeat(stars) || "พยายามอีกนิดนะลูก!";
+    }
+
+    async function setupMediaPipe() {
+        try {
+            pose = new Pose({locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/pose/${file}`});
+            pose.setOptions({ modelComplexity: 1, smoothLandmarks: true, minDetectionConfidence: 0.5, minTrackingConfidence: 0.5 });
+            pose.onResults(onPoseResults);
+
+            camera = new Camera(videoElement, {
+                onFrame: async () => await pose.send({image: videoElement}),
+                width: 1280, height: 720
+            });
+
+            await camera.start();
+            
+            const checkFirstFrame = setInterval(() => {
+                if (videoElement.currentTime > 0) {
+                    clearInterval(checkFirstFrame);
+                    canvasElement.width = videoElement.videoWidth;
+                    canvasElement.height = videoElement.videoHeight;
+                    startGameLoop();
+                }
+            }, 100);
+        } catch (error) {
+            console.error("Camera Error:", error);
+            alert("ไม่สามารถเปิดกล้องได้จ้า กรุณาเล่นด้วยโหมดเมาส์แทนนะ");
+            document.getElementById('btn-start-cam').disabled = false;
+            document.getElementById('loading-text').innerText = "";
+            document.getElementById('camera-container').style.display = 'none';
+        }
+    }
+
+    function onPoseResults(results) {
+        if (gameMode !== 'camera') return;
+
+        canvasCtx.save();
+        canvasCtx.clearRect(0, 0, canvasElement.width, canvasElement.height);
+        
+        if (results.poseLandmarks) {
+            const nose = results.poseLandmarks[0];
+            const vX = (1 - nose.x) * canvasElement.width; 
+            const vY = nose.y * canvasElement.height;
+            
+            // วาดจุดมาร์กเกอร์น่ารักๆ ตรงจมูก
+            canvasCtx.beginPath();
+            canvasCtx.arc(vX, vY, 20, 0, 2 * Math.PI);
+            canvasCtx.fillStyle = 'rgba(255, 255, 255, 0.8)';
+            canvasCtx.fill();
+            canvasCtx.lineWidth = 4;
+            canvasCtx.strokeStyle = '#0984e3';
+            canvasCtx.stroke();
+            
+            canvasCtx.font = "24px 'Mali'";
+            canvasCtx.fillStyle = "#0984e3";
+            canvasCtx.textAlign = "center";
+            canvasCtx.fillText("📍 ยืนตรงนี้", vX, vY - 30);
+
+            const rawX = nose.x; 
+            const thRight = 0.7; // ซ้ายจอ
+            const thLeft = 0.3;  // ขวาจอ
+
+            if (needsToCenter) {
+                if (rawX > 0.4 && rawX < 0.6) {
+                    needsToCenter = false;
+                    document.getElementById('center-warning').style.display = 'none';
+                }
+            } else if (!isAnswering) {
+                if (rawX > thRight) processAnswer('ควบกล้ำ');
+                else if (rawX < thLeft) processAnswer('ไม่ใช่');
+            }
+        }
+        canvasCtx.restore();
+    }
+</script>
+</body>
+</html>
